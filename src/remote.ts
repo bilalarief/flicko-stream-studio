@@ -3,6 +3,7 @@ import { current, uid, type Project } from './model'
 import type { Snapshot, Status } from './protocol'
 import { clock } from './media'
 import { get, notify, replayScene, set, useEditor } from './store'
+import { subscribeWorkspace, supabaseApi, supabaseEnabled } from './supabaseBackend'
 
 export class HttpError extends Error {
   constructor(
@@ -17,6 +18,7 @@ export async function api<T = unknown>(
   body?: unknown,
   method = body ? 'POST' : 'GET',
 ): Promise<T> {
+  if (supabaseEnabled) return supabaseApi<T>(path, body, method)
   const binary = body instanceof File
   const opening = /^\/(demo|pair|account|w\/[a-f0-9-]+)$/.test(path)
   const controller = new AbortController()
@@ -207,6 +209,32 @@ function changed(project: Project) {
 }
 export function connect() {
   void refresh(true)
+  const unsubscribe = useEditor.subscribe((s, prev) => {
+    if (s.project !== prev.project || (prev.gesture && !s.gesture)) changed(s.project)
+  })
+  function unload(e: BeforeUnloadEvent) {
+    if (dirty || queued || busy || room().conflict) e.preventDefault()
+  }
+  window.addEventListener('beforeunload', unload)
+  if (supabaseEnabled && workspaceId) {
+    const closeSub = subscribeWorkspace(workspaceId, {
+      onOpen: () => {
+        update({ connected: true })
+        if (room().state && !busy && !dirty) void refresh()
+      },
+      onChange: (version) => {
+        wanted = Math.max(version, wanted)
+        if (wanted > (room().state?.version || 0) && !busy) void refresh()
+      },
+      onPresence: (count) => update({ outputs: count }),
+    })
+    return () => {
+      closeSub()
+      unsubscribe()
+      clearTimeout(request)
+      window.removeEventListener('beforeunload', unload)
+    }
+  }
   const stream = new EventSource('/api' + base + '/events')
   stream.onopen = () => {
     update({ connected: true })
@@ -237,13 +265,6 @@ export function connect() {
       denied: 'Access changed or session expired. Reopen this workspace to verify your permissions.',
     })
   })
-  const unsubscribe = useEditor.subscribe((s, prev) => {
-    if (s.project !== prev.project || (prev.gesture && !s.gesture)) changed(s.project)
-  })
-  function unload(e: BeforeUnloadEvent) {
-    if (dirty || queued || busy || room().conflict) e.preventDefault()
-  }
-  window.addEventListener('beforeunload', unload)
   return () => {
     stream.close()
     unsubscribe()

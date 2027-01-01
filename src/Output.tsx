@@ -3,11 +3,22 @@ import { FullScene } from './Renderer'
 import { Playback } from './MediaView'
 import { clock } from './media'
 import type { Output as State } from './protocol'
+import { subscribeOutput, supabaseEnabled } from './supabaseBackend'
 
 export function Output({ token }: { token: string }) {
   const [output, show] = useState<State | null>(null)
   const [generation, reload] = useState(0)
   useEffect(() => {
+    if (supabaseEnabled) {
+      return subscribeOutput(
+        token,
+        (s) => {
+          clock(s.now)
+          show(s)
+        },
+        () => show(null),
+      )
+    }
     let stream: EventSource,
       timer: number,
       disposed = false,

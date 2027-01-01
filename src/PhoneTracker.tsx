@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Compass, Gauge, MapPin, Navigation, Radio, Square } from 'lucide-react'
 import './editor.css'
 import './broadcast.css'
+import { sendTrackerLocation, supabaseEnabled } from './supabaseBackend'
 
 export function PhoneTracker({ token, layerId }: { token: string; layerId: string }) {
   const [sharing, setSharing] = useState(false)
@@ -45,19 +46,24 @@ export function PhoneTracker({ token, layerId }: { token: string; layerId: strin
         const now = Date.now()
         if (now - lastPost.current < 500) return
         lastPost.current = now
-        void fetch('/api/tracker/' + encodeURIComponent(token) + '/' + encodeURIComponent(layerId), {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'X-Layercast': '1' },
-          body: JSON.stringify({
-            lat,
-            lng,
-            heading: typeof heading === 'number' && Number.isFinite(heading) ? heading : undefined,
-            speed: typeof speed === 'number' && Number.isFinite(speed) ? Math.max(0, speed) : undefined,
-          }),
-          credentials: 'omit',
-        })
-          .then((r) => {
-            if (!r.ok) throw new Error('Failed to send location (' + r.status + ')')
+        const payload = {
+          lat,
+          lng,
+          heading: typeof heading === 'number' && Number.isFinite(heading) ? heading : undefined,
+          speed: typeof speed === 'number' && Number.isFinite(speed) ? Math.max(0, speed) : undefined,
+        }
+        const send = supabaseEnabled
+          ? sendTrackerLocation(token, layerId, payload)
+          : fetch('/api/tracker/' + encodeURIComponent(token) + '/' + encodeURIComponent(layerId), {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', 'X-Layercast': '1' },
+              body: JSON.stringify(payload),
+              credentials: 'omit',
+            }).then((r) => {
+              if (!r.ok) throw new Error('Failed to send location (' + r.status + ')')
+            })
+        void send
+          .then(() => {
             setSentAt(Date.now())
             setError('')
           })
