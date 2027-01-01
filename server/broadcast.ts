@@ -97,12 +97,21 @@ broadcast.post(
         }
         if (item.type === 'minimapHud' && item.id === layerId) {
           found = true
+          const arrived = item.destination
+            ? Math.hypot(
+                (item.destination[0] - gps.lng) * Math.cos((gps.lat * Math.PI) / 180),
+                item.destination[1] - gps.lat,
+              ) *
+                111320 <
+              30
+            : false
           return {
             ...item,
             lat: gps.lat,
             lng: gps.lng,
             heading: gps.heading ?? item.heading,
             speed: gps.speed ?? item.speed,
+            ...(arrived ? { destination: null, activePinpoint: undefined } : {}),
           }
         }
         return item

@@ -52,11 +52,6 @@ function move(lat: number, lng: number, east: number, north: number): [number, n
     clamp(lat + north / 111320, -85, 85),
   ]
 }
-function waypoint(lat: number, lng: number) {
-  const angle = Math.random() * 2 * Math.PI,
-    d = 500 + Math.random() * 700
-  return move(lat, lng, Math.sin(angle) * d, Math.cos(angle) * d)
-}
 export function drive(
   id: string,
   read: () => MinimapLayer | undefined,
@@ -103,13 +98,21 @@ export function drive(
     livePositions.set(id, { lat, lng, speed, heading })
     if (t - sent >= 100) {
       sent = t
-      let destination = l.destination
-      if (destination) {
-        const [x, y] = destination
-        const arrived = Math.hypot((x - lng) * Math.cos(lat * rad), y - lat) * 111320 < 30
-        if (arrived) destination = waypoint(lat, lng)
+      let arrived = false
+      if (l.destination) {
+        const [x, y] = l.destination
+        arrived = Math.hypot((x - lng) * Math.cos(lat * rad), y - lat) * 111320 < 30
       }
-      change({ lat, lng, speed, heading, ...(destination !== l.destination ? { destination } : {}) }, 'drive')
+      change(
+        {
+          lat,
+          lng,
+          speed,
+          heading,
+          ...(arrived ? { destination: null, activePinpoint: undefined } : {}),
+        },
+        'drive',
+      )
     }
     frame = requestAnimationFrame(tick)
   }
