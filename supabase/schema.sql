@@ -13,6 +13,9 @@ create table if not exists public.workspaces (
 
 create index if not exists workspaces_token_idx on public.workspaces (token);
 
+grant usage on schema public to anon, authenticated;
+grant select, insert, update on table public.workspaces to anon, authenticated;
+
 alter table public.workspaces enable row level security;
 
 drop policy if exists "flicko_demo_select" on public.workspaces;
