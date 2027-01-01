@@ -1,5 +1,5 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
-import { current, type Project, type Scene } from './model'
+import { current, type MinimapLayer, type Project, type Scene } from './model'
 import { sampleProject } from './samples'
 import type { Output, Snapshot } from './protocol'
 
@@ -227,15 +227,73 @@ export function subscribeOutput(
   }
 }
 
-export async function sendTrackerLocation(
+function findMinimapInLayers(layers: Scene['layers'], targetId?: string): string | null {
+  for (const item of layers) {
+    if (item.type === 'group') {
+      const hit = findMinimapInLayers(item.children, targetId)
+      if (hit) return hit
+    } else if (item.type === 'minimapHud' && (!targetId || item.id === targetId)) {
+      return item.id
+    }
+  }
+  return null
+}
+
+function resolveMinimapId(project: Project, requestedId: string): string | null {
+  for (const sc of project.scenes) {
+    const exact = findMinimapInLayers(sc.layers, requestedId)
+    if (exact) return exact
+  }
+  const activeHit = findMinimapInLayers(current(project).layers)
+  if (activeHit) return activeHit
+  for (const sc of project.scenes) {
+    const anyHit = findMinimapInLayers(sc.layers)
+    if (anyHit) return anyHit
+  }
+  return null
+}
+
+function getMinimapFromLayers(layers: Scene['layers'], targetId: string): MinimapLayer | null {
+  for (const item of layers) {
+    if (item.type === 'group') {
+      const hit = getMinimapFromLayers(item.children, targetId)
+      if (hit) return hit
+    } else if (item.type === 'minimapHud' && item.id === targetId) {
+      return item
+    }
+  }
+  return null
+}
+
+export async function getTrackerMinimap(token: string, layerId: string) {
+  const client = sb()
+  const { data, error } = await client.from('workspaces').select('*').eq('token', token).single()
+  if (error || !data) throw new Error('Workspace not found')
+  const row = data as WorkspaceRow
+  const resolvedId = resolveMinimapId(row.draft, layerId)
+  if (!resolvedId) return null
+  for (const sc of row.draft.scenes) {
+    const layer = getMinimapFromLayers(sc.layers, resolvedId)
+    if (layer) return layer
+  }
+  return null
+}
+
+export async function updateTrackerPinpoints(
   token: string,
   layerId: string,
-  gps: { lat: number; lng: number; heading?: number; speed?: number },
+  patchData: {
+    pinpoints: Array<{ id: string; name: string; lat: number; lng: number }>
+    activePinpoint?: string
+    destination: [number, number] | null
+  },
 ) {
   const client = sb()
   const { data, error } = await client.from('workspaces').select('*').eq('token', token).single()
   if (error || !data) throw new Error('Workspace not found')
   const row = data as WorkspaceRow
+  const resolvedId = resolveMinimapId(row.draft, layerId)
+  if (!resolvedId) throw new Error('No Minimap HUD found in this workspace')
 
   const updateLayers = (layers: Scene['layers']): { layers: Scene['layers']; found: boolean } => {
     let found = false
@@ -245,7 +303,72 @@ export async function sendTrackerLocation(
         if (inner.found) found = true
         return inner.found ? { ...item, children: inner.layers as typeof item.children } : item
       }
-      if (item.type === 'minimapHud' && item.id === layerId) {
+      if (item.type === 'minimapHud' && item.id === resolvedId) {
+        found = true
+        return {
+          ...item,
+          pinpoints: patchData.pinpoints,
+          activePinpoint: patchData.activePinpoint,
+          destination: patchData.destination,
+        }
+      }
+      return item
+    })
+    return { layers: next, found }
+  }
+
+  const nextDraft: Project = {
+    ...row.draft,
+    scenes: row.draft.scenes.map((sc) => {
+      const res = updateLayers(sc.layers)
+      return res.found ? { ...sc, layers: res.layers } : sc
+    }),
+  }
+
+  let nextPublished = row.published
+  let nextRevision = row.revision
+  if (row.published) {
+    const pub = updateLayers(row.published.layers)
+    if (pub.found) {
+      nextPublished = { ...row.published, layers: pub.layers }
+      nextRevision = row.revision + 1
+    }
+  }
+
+  const { error: upErr } = await client
+    .from('workspaces')
+    .update({
+      draft: nextDraft,
+      published: nextPublished,
+      version: row.version + 1,
+      revision: nextRevision,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', row.id)
+  if (upErr) throw new Error(upErr.message)
+}
+
+export async function sendTrackerLocation(
+  token: string,
+  layerId: string,
+  gps: { lat: number; lng: number; heading?: number; speed?: number },
+) {
+  const client = sb()
+  const { data, error } = await client.from('workspaces').select('*').eq('token', token).single()
+  if (error || !data) throw new Error('Workspace not found')
+  const row = data as WorkspaceRow
+  const resolvedId = resolveMinimapId(row.draft, layerId)
+  if (!resolvedId) throw new Error('No Minimap HUD found in this workspace')
+
+  const updateLayers = (layers: Scene['layers']): { layers: Scene['layers']; found: boolean } => {
+    let found = false
+    const next = layers.map((item) => {
+      if (item.type === 'group') {
+        const inner = updateLayers(item.children)
+        if (inner.found) found = true
+        return inner.found ? { ...item, children: inner.layers as typeof item.children } : item
+      }
+      if (item.type === 'minimapHud' && item.id === resolvedId) {
         found = true
         const arrived = item.destination
           ? Math.hypot(
@@ -269,16 +392,13 @@ export async function sendTrackerLocation(
     return { layers: next, found }
   }
 
-  let found = false
   const nextDraft: Project = {
     ...row.draft,
     scenes: row.draft.scenes.map((sc) => {
       const res = updateLayers(sc.layers)
-      if (res.found) found = true
       return res.found ? { ...sc, layers: res.layers } : sc
     }),
   }
-  if (!found) throw new Error('Minimap layer not found')
 
   let nextPublished = row.published
   let nextRevision = row.revision

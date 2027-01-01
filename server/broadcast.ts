@@ -74,6 +74,130 @@ broadcast.post('/output/:token/status', rateLimit({ windowMs: 60000, limit: 1200
   report(wid, status)
   res.status(204).end()
 })
+function findMinimapInLayers(layers: Scene['layers'], targetId?: string): string | null {
+  for (const item of layers) {
+    if (item.type === 'group') {
+      const hit = findMinimapInLayers(item.children, targetId)
+      if (hit) return hit
+    } else if (item.type === 'minimapHud' && (!targetId || item.id === targetId)) {
+      return item.id
+    }
+  }
+  return null
+}
+function resolveMinimapId(project: Project, requestedId: string): string | null {
+  for (const sc of project.scenes) {
+    const exact = findMinimapInLayers(sc.layers, requestedId)
+    if (exact) return exact
+  }
+  const activeHit = findMinimapInLayers(current(project).layers)
+  if (activeHit) return activeHit
+  for (const sc of project.scenes) {
+    const anyHit = findMinimapInLayers(sc.layers)
+    if (anyHit) return anyHit
+  }
+  return null
+}
+function getMinimapFromLayers(layers: Scene['layers'], targetId: string): Extract<Scene['layers'][number], { type: 'minimapHud' }> | null {
+  for (const item of layers) {
+    if (item.type === 'group') {
+      const hit = getMinimapFromLayers(item.children, targetId)
+      if (hit) return hit
+    } else if (item.type === 'minimapHud' && item.id === targetId) {
+      return item
+    }
+  }
+  return null
+}
+broadcast.get('/tracker/:token/:layerId', rateLimit({ windowMs: 60000, limit: 120 }), async (req, res) => {
+  const layerId = String(req.params.layerId)
+  const result = await db.transaction(async (tx) => {
+    const w = await source(tx, String(req.params.token)),
+      d = await document(tx, w.id)
+    const resolvedId = resolveMinimapId(d.draft, layerId)
+    if (!resolvedId) return null
+    for (const sc of d.draft.scenes) {
+      const layer = getMinimapFromLayers(sc.layers, resolvedId)
+      if (layer) return layer
+    }
+    return null
+  })
+  requireThat(result, 404, 'No Minimap HUD found in this workspace')
+  res.json(result)
+})
+const trackerPinpointsBody = z.object({
+  pinpoints: z
+    .array(
+      z.object({
+        id: z.string().regex(/^[\w-]{1,80}$/),
+        name: z.string().min(1).max(80),
+        lat: z.number().min(-90).max(90),
+        lng: z.number().min(-180).max(180),
+      }),
+    )
+    .max(30),
+  activePinpoint: z.string().regex(/^[\w-]{1,80}$/).optional(),
+  destination: z.tuple([z.number().min(-180).max(180), z.number().min(-90).max(90)]).nullable(),
+})
+broadcast.post(
+  '/tracker/:token/:layerId/pinpoints',
+  rateLimit({ windowMs: 60000, limit: 120 }),
+  async (req, res) => {
+    const body = trackerPinpointsBody.parse(req.body)
+    const layerId = String(req.params.layerId)
+    const updated = await db.transaction(async (tx) => {
+      const w = await source(tx, String(req.params.token)),
+        d = await document(tx, w.id)
+      const resolvedId = resolveMinimapId(d.draft, layerId)
+      requireThat(resolvedId, 404, 'No Minimap HUD found in this workspace')
+      const updateLayer = (layers: Scene['layers']): { layers: Scene['layers']; found: boolean } => {
+        let found = false
+        const next = layers.map((item) => {
+          if (item.type === 'group') {
+            const inner = updateLayer(item.children)
+            if (inner.found) found = true
+            return inner.found ? { ...item, children: inner.layers as typeof item.children } : item
+          }
+          if (item.type === 'minimapHud' && item.id === resolvedId) {
+            found = true
+            return {
+              ...item,
+              pinpoints: body.pinpoints,
+              activePinpoint: body.activePinpoint,
+              destination: body.destination,
+            }
+          }
+          return item
+        })
+        return { layers: next, found }
+      }
+      d.draft = {
+        ...d.draft,
+        scenes: d.draft.scenes.map((sc) => {
+          const r = updateLayer(sc.layers)
+          return r.found ? { ...sc, layers: r.layers } : sc
+        }),
+      }
+      let liveUpdated = false
+      if (d.published) {
+        const pub = updateLayer(d.published.layers)
+        if (pub.found) {
+          d.published = { ...d.published, layers: pub.layers }
+          liveUpdated = true
+        }
+      }
+      d.version++
+      if (liveUpdated) d.revision++
+      await tx.query(
+        'update documents set draft=$1,published=$2,version=$3,revision=$4,updated=now() where wid=$5',
+        [d.draft, d.published, d.version, d.revision, w.id],
+      )
+      return { wid: w.id, d, liveUpdated }
+    })
+    change(updated.wid, updated.d, updated.liveUpdated)
+    res.status(204).end()
+  },
+)
 broadcast.post(
   '/tracker/:token/:layerId',
   rateLimit({ windowMs: 60000, limit: 600 }),
@@ -87,50 +211,49 @@ broadcast.post(
       })
       .parse(req.body)
     const layerId = String(req.params.layerId)
-    const updateLayer = (layers: Scene['layers']): { layers: Scene['layers']; found: boolean } => {
-      let found = false
-      const next = layers.map((item) => {
-        if (item.type === 'group') {
-          const inner = updateLayer(item.children)
-          if (inner.found) found = true
-          return inner.found ? { ...item, children: inner.layers as typeof item.children } : item
-        }
-        if (item.type === 'minimapHud' && item.id === layerId) {
-          found = true
-          const arrived = item.destination
-            ? Math.hypot(
-                (item.destination[0] - gps.lng) * Math.cos((gps.lat * Math.PI) / 180),
-                item.destination[1] - gps.lat,
-              ) *
-                111320 <
-              30
-            : false
-          return {
-            ...item,
-            lat: gps.lat,
-            lng: gps.lng,
-            heading: gps.heading ?? item.heading,
-            speed: gps.speed ?? item.speed,
-            ...(arrived ? { destination: null, activePinpoint: undefined } : {}),
-          }
-        }
-        return item
-      })
-      return { layers: next, found }
-    }
     const updated = await db.transaction(async (tx) => {
       const w = await source(tx, String(req.params.token)),
         d = await document(tx, w.id)
-      let found = false
+      const resolvedId = resolveMinimapId(d.draft, layerId)
+      requireThat(resolvedId, 404, 'No Minimap HUD found in this workspace')
+      const updateLayer = (layers: Scene['layers']): { layers: Scene['layers']; found: boolean } => {
+        let found = false
+        const next = layers.map((item) => {
+          if (item.type === 'group') {
+            const inner = updateLayer(item.children)
+            if (inner.found) found = true
+            return inner.found ? { ...item, children: inner.layers as typeof item.children } : item
+          }
+          if (item.type === 'minimapHud' && item.id === resolvedId) {
+            found = true
+            const arrived = item.destination
+              ? Math.hypot(
+                  (item.destination[0] - gps.lng) * Math.cos((gps.lat * Math.PI) / 180),
+                  item.destination[1] - gps.lat,
+                ) *
+                  111320 <
+                30
+              : false
+            return {
+              ...item,
+              lat: gps.lat,
+              lng: gps.lng,
+              heading: gps.heading ?? item.heading,
+              speed: gps.speed ?? item.speed,
+              ...(arrived ? { destination: null, activePinpoint: undefined } : {}),
+            }
+          }
+          return item
+        })
+        return { layers: next, found }
+      }
       d.draft = {
         ...d.draft,
         scenes: d.draft.scenes.map((sc) => {
-          const res = updateLayer(sc.layers)
-          if (res.found) found = true
-          return res.found ? { ...sc, layers: res.layers } : sc
+          const r = updateLayer(sc.layers)
+          return r.found ? { ...sc, layers: r.layers } : sc
         }),
       }
-      requireThat(found, 404, 'Minimap layer not found')
       let liveUpdated = false
       if (d.published) {
         const pub = updateLayer(d.published.layers)
