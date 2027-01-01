@@ -4,51 +4,9 @@ import { Copy, Eye, EyeOff, Gamepad2, MapPin, Plus, Smartphone, Trash2, X } from
 import { QRCodeSVG } from 'qrcode.react'
 import { Section } from './fields'
 import { clamp, makeMinimap, uid, type MinimapLayer, type MinimapPinpoint } from './model'
+import { parsePlusCodeOrMapLink } from './plusCode'
 import { get, notify, patch, scene } from './store'
 import { useRoom } from './remote'
-
-function parsePinpointInput(raw: string): { lat: number; lng: number; label?: string } | null {
-  const text = raw.trim()
-  if (!text) return null
-  let label: string | undefined
-  const placeMatch = text.match(/\/maps\/place\/([^/@?]+)/i)
-  if (placeMatch) {
-    try {
-      label = decodeURIComponent(placeMatch[1].replace(/\+/g, ' ')).slice(0, 60)
-    } catch {
-      // ignore malformed URI
-    }
-  }
-  // 1. Exact pin inside Google Maps place URL: !3d<lat>!4d<lng>
-  const exact = text.match(/!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)/)
-  if (exact) {
-    const lat = Number(exact[1]),
-      lng = Number(exact[2])
-    if (Math.abs(lat) <= 90 && Math.abs(lng) <= 180) return { lat, lng, label }
-  }
-  // 2. Viewport center in Google Maps URL: @<lat>,<lng>
-  const at = text.match(/@(-?\d+(?:\.\d+)?),\s*(-?\d+(?:\.\d+)?)/)
-  if (at) {
-    const lat = Number(at[1]),
-      lng = Number(at[2])
-    if (Math.abs(lat) <= 90 && Math.abs(lng) <= 180) return { lat, lng, label }
-  }
-  // 3. Query param ?q=lat,lng or ll=lat,lng or destination=lat,lng
-  const query = text.match(/[?&](?:q|ll|destination)=(-?\d+(?:\.\d+)?)(?:,|%2C)\s*(-?\d+(?:\.\d+)?)/i)
-  if (query) {
-    const lat = Number(query[1]),
-      lng = Number(query[2])
-    if (Math.abs(lat) <= 90 && Math.abs(lng) <= 180) return { lat, lng, label }
-  }
-  // 4. Plain coordinates copied from Google Maps: "-6.9025, 107.6186"
-  const plain = text.match(/(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)/)
-  if (plain) {
-    const lat = Number(plain[1]),
-      lng = Number(plain[2])
-    if (Math.abs(lat) <= 90 && Math.abs(lng) <= 180) return { lat, lng, label }
-  }
-  return null
-}
 
 function zoom(l: MinimapLayer, d: number) {
   patch(l.id, { zoom: clamp(l.zoom + d, 15.5, 19) }, 'zoom')
@@ -60,29 +18,36 @@ export function MinimapControls({ l }: { l: MinimapLayer }) {
   const [pinInput, setPinInput] = useState('')
   const [pinName, setPinName] = useState('')
   const [pinError, setPinError] = useState('')
+  const [pinBusy, setPinBusy] = useState(false)
   const pinpoints = l.pinpoints ?? []
   const trackerUrl = token ? location.origin + '/tracker/' + token + '/' + l.id : ''
 
-  function addPinpoint() {
-    const parsed = parsePinpointInput(pinInput)
-    if (!parsed) {
-      setPinError('Paste a full Google Maps URL or "lat, lng" coordinates (e.g. -6.9025, 107.6186).')
-      return
-    }
-    const item: MinimapPinpoint = {
-      id: uid(),
-      name: (pinName.trim() || parsed.label || `Pinpoint ${pinpoints.length + 1}`).slice(0, 80),
-      lat: parsed.lat,
-      lng: parsed.lng,
-    }
-    patch(l.id, {
-      pinpoints: [...pinpoints, item],
-      activePinpoint: item.id,
-      destination: [item.lng, item.lat],
-    })
-    setPinInput('')
-    setPinName('')
+  async function addPinpoint() {
+    if (pinBusy) return
+    setPinBusy(true)
     setPinError('')
+    try {
+      const parsed = await parsePlusCodeOrMapLink(pinInput, l.lat, l.lng)
+      if (!parsed) {
+        setPinError('Paste a Google Maps Plus Code (e.g. 3JW9+XC Bandung or 6P593JW9+XC) or Google Maps link.')
+        return
+      }
+      const item: MinimapPinpoint = {
+        id: uid(),
+        name: (pinName.trim() || parsed.label || `Pinpoint ${pinpoints.length + 1}`).slice(0, 80),
+        lat: parsed.lat,
+        lng: parsed.lng,
+      }
+      patch(l.id, {
+        pinpoints: [...pinpoints, item],
+        activePinpoint: item.id,
+        destination: [item.lng, item.lat],
+      })
+      setPinInput('')
+      setPinName('')
+    } finally {
+      setPinBusy(false)
+    }
   }
 
   function togglePinpoint(pin: MinimapPinpoint) {
@@ -146,9 +111,9 @@ export function MinimapControls({ l }: { l: MinimapLayer }) {
         coordinates straight to this minimap.
       </p>
       <p>
-        <strong>Pinpoints:</strong> Paste a Google Maps link or coordinates (e.g.{' '}
-        <code>-6.9025, 107.6186</code>) to save multiple destinations. Click a pinpoint to show its route on
-        the map, or click again to hide the route and pinpoint.
+        <strong>Pinpoints:</strong> Paste a Google Maps <strong>Plus Code</strong> (e.g.{' '}
+        <code>3JW9+XC Bandung</code> or <code>6P593JW9+XC</code>) or a Google Maps link to save multiple
+        destinations. Click a pinpoint to show its route on the map, or click again to hide it.
       </p>
       <p>
         <strong>Blur location:</strong> Blurs the map and hides the route &amp; destination while keeping
@@ -264,8 +229,8 @@ export function MinimapControls({ l }: { l: MinimapLayer }) {
         />
         <div style={{ display: 'flex', gap: 6 }}>
           <input
-            aria-label="Google Maps link or coordinates"
-            placeholder="Google Maps URL or -6.9025, 107.6186"
+            aria-label="Google Maps Plus Code or link"
+            placeholder="Plus Code (e.g. 3JW9+XC Bandung) or Maps link"
             value={pinInput}
             onChange={(e) => {
               setPinInput(e.target.value)
@@ -274,7 +239,7 @@ export function MinimapControls({ l }: { l: MinimapLayer }) {
             onKeyDown={(e) => {
               if (e.key === 'Enter') {
                 e.preventDefault()
-                addPinpoint()
+                void addPinpoint()
               }
             }}
           />
@@ -282,8 +247,9 @@ export function MinimapControls({ l }: { l: MinimapLayer }) {
             type="button"
             className="outline"
             aria-label="Add pinpoint"
+            disabled={pinBusy}
             style={{ flex: 'none', padding: '0 10px' }}
-            onClick={addPinpoint}
+            onClick={() => void addPinpoint()}
           >
             <Plus size={14} />
           </button>
