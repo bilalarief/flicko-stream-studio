@@ -289,7 +289,7 @@ export function Minimap({ l }: { l: MinimapLayer }) {
           {l.online && (
             <iframe
               title="Original minimap"
-              sandbox="allow-scripts"
+              sandbox="allow-scripts allow-same-origin"
               ref={streets}
               tabIndex={-1}
               className={ready ? 'loaded' : ''}

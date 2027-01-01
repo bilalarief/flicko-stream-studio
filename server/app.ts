@@ -36,7 +36,7 @@ export async function createApp(
       res.set('X-Frame-Options', 'SAMEORIGIN')
       res.set(
         'Content-Security-Policy',
-        "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline' https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js; worker-src blob:; style-src 'unsafe-inline' https://cdn.jsdelivr.net; img-src data: blob: https://tiles.openfreemap.org; connect-src https://tiles.openfreemap.org https://router.project-osrm.org; frame-ancestors 'self'",
+        "sandbox allow-scripts allow-same-origin; default-src 'none'; script-src 'unsafe-inline' https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js; worker-src blob:; style-src 'unsafe-inline' https://cdn.jsdelivr.net; img-src data: blob: https://tiles.openfreemap.org; connect-src https://tiles.openfreemap.org https://router.project-osrm.org; frame-ancestors 'self'",
       )
     }
     if (req.path.startsWith('/api/')) {
