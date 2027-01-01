@@ -148,6 +148,7 @@ export function ObjectiveCompletion({
           className="obj-card"
           src={path + '-' + layer + '.png'}
           alt=""
+          draggable={false}
           style={{ opacity: showBase && (complete ? phase === layer : layer === 'bg') ? 1 : 0 }}
         />
       ))}
@@ -155,6 +156,7 @@ export function ObjectiveCompletion({
         className="obj-brand"
         alt=""
         src={path + '-logo.png'}
+        draggable={false}
         style={{
           width: logoWidth,
           left: complete ? left + logoWidth / 2 : '50%',
