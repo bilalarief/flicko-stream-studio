@@ -1,7 +1,14 @@
 {
   "rewrites": [
-    { "source": "/api/(.*)", "destination": "/api/$1" },
-    { "source": "/((?!assets/|objectives/|subcount/|minimap-map\\.html|mark\\.svg|startup\\.js|sample\\.png|sample\\.webm).*)", "destination": "/index.html" }
+    { "source": "/demo", "destination": "/index.html" },
+    { "source": "/pair", "destination": "/index.html" },
+    { "source": "/studio/:path*", "destination": "/index.html" },
+    { "source": "/mobile/:path*", "destination": "/index.html" },
+    { "source": "/overlay/:path*", "destination": "/index.html" },
+    { "source": "/tracker/:path*", "destination": "/index.html" },
+    { "source": "/preview", "destination": "/index.html" },
+    { "source": "/minimap", "destination": "/index.html" },
+    { "source": "/local", "destination": "/index.html" }
   ],
   "headers": [
     {
