@@ -1,0 +1,5 @@
+{$DOMAIN} {
+  reverse_proxy studio:5173 {
+    flush_interval -1
+  }
+}

@@ -1,0 +1,14 @@
+node_modules/
+dist/
+.npm-cache/
+.logs/
+test-results/
+playwright-report/
+.screens/
+*.local
+.layercast/
+.env
+.env.*
+!.env.example
+*.pem
+*.key

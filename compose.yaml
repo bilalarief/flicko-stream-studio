@@ -1,0 +1,29 @@
+services:
+  studio:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      HOST: 0.0.0.0
+      PORT: 5173
+      DATA_DIR: /studio/storage
+      PUBLIC_ORIGIN: https://${DOMAIN:?Set DOMAIN in .env}
+      OWNER_SETUP_CODE: ${OWNER_SETUP_CODE:?Set OWNER_SETUP_CODE in .env}
+    volumes:
+      - studio:/studio/storage
+  proxy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      DOMAIN: ${DOMAIN:?Set DOMAIN in .env}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - certificates:/data
+    depends_on:
+      - studio
+volumes:
+  studio:
+  certificates:

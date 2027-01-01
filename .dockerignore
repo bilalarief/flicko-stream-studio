@@ -1,0 +1,10 @@
+.git
+.layercast
+.env*
+*.pem
+*.key
+node_modules
+dist
+.screens
+test-results
+playwright-report

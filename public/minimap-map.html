@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Minimap streets</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.css" />
+
+    <style>
+      body {
+        margin: 0;
+      }
+      #map {
+        position: absolute;
+        inset: 0;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="map"></div>
+    <script src="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+
+    <script>
+      // The parent owns the simulation. This sandbox receives only the public camera and destination.
+      let update
+      addEventListener('message', ({ source, data }) => {
+        if (source !== parent || !data?.camera || !window.maplibregl) return
+        if (!update) update = createMap(data.camera)
+        update(data.camera)
+      })
+      function createMap(S) {
+        var map = new maplibregl.Map({
+          container: 'map',
+          style: 'https://tiles.openfreemap.org/styles/positron',
+          center: [S.lng, S.lat],
+          zoom: S.zoom,
+          pitch: S.pitch,
+          bearing: S.heading,
+          maxPitch: 75,
+          interactive: false,
+          attributionControl: false,
+          fadeDuration: 0,
+        })
+
+        var ready = false,
+          extOpacity = -1
+
+        let baseLayers, appliedColor
+        function applyPalette(palette) {
+          if (appliedColor === palette.ground) return
+          appliedColor = palette.ground
+          // Limit detail to the street geometry underneath the route.
+          for (const layer of baseLayers) {
+            if (layer.type === 'symbol') map.setLayoutProperty(layer.id, 'visibility', 'none')
+            if (layer.type === 'background')
+              map.setPaintProperty(layer.id, 'background-color', palette.ground)
+            if (layer.type === 'fill') map.setPaintProperty(layer.id, 'fill-outline-color', 'transparent')
+            if (layer.type === 'fill')
+              map.setPaintProperty(
+                layer.id,
+                'fill-color',
+                layer['source-layer'] === 'building' ? palette.footprint : palette.ground,
+              )
+            if (layer.type === 'line')
+              map.setPaintProperty(
+                layer.id,
+                'line-color',
+                /highway|road|bridge|tunnel|motorway/.test(layer.id) ? palette.road : palette.ground,
+              )
+          }
+
+          map.setPaintProperty('bld3d', 'fill-extrusion-color', [
+            'interpolate',
+            ['linear'],
+            ['coalesce', ['get', 'render_height'], 8],
+            0,
+            palette.roof,
+            30,
+            palette.wall,
+            90,
+            palette.footprint,
+          ])
+        }
+        map.on('load', function () {
+          var st = map.getStyle()
+          var vec = Object.keys(st.sources).filter(function (k) {
+            return st.sources[k].type === 'vector'
+          })[0]
+
+          baseLayers = st.layers
+
+          // Test the ground polygon even when the extrusions are hidden or obscure the marker.
+          map.addLayer({
+            id: 'footprints',
+            type: 'fill',
+            source: vec,
+            'source-layer': 'building',
+            paint: { 'fill-opacity': 0 },
+          })
+          let lastInside
+          function checkBuilding() {
+            if (!S.auto || !map.isSourceLoaded(vec)) return
+            const point = map.project([S.lng, S.lat])
+            const inside = map.queryRenderedFeatures(point, { layers: ['footprints'] }).length > 0
+            if (inside !== lastInside) {
+              lastInside = inside
+              parent.postMessage({ minimapInside: inside }, '*')
+            }
+          }
+          map.on('render', checkBuilding)
+          checkBuilding()
+
+          // 3D buildings
+          map.addLayer({
+            id: 'bld3d',
+            type: 'fill-extrusion',
+            source: vec,
+            'source-layer': 'building',
+            minzoom: 14,
+            paint: {
+              'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 8],
+              'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0],
+              'fill-extrusion-opacity': 0.96,
+            },
+          })
+
+          ready = true
+          refresh()
+          parent.postMessage('minimap-ready', '*')
+        })
+        let goal = S.destination,
+          coords,
+          lastPosition,
+          lastFetch = 0,
+          segment = 0,
+          controller
+        async function route() {
+          controller?.abort()
+          const request = (controller = new AbortController())
+          lastPosition = [S.lng, S.lat]
+          lastFetch = performance.now()
+          try {
+            const response = await fetch(
+              'https://router.project-osrm.org/route/v1/driving/' +
+                lastPosition +
+                ';' +
+                goal +
+                '?overview=full&geometries=geojson',
+              { signal: request.signal },
+            )
+            const data = await response.json()
+            if (request.signal.aborted || !data.routes?.length) return
+            const points = data.routes[0].geometry.coordinates
+            if (!points?.length) return
+            coords = points
+            segment = 0
+            if (ready) updateWaypoint()
+          } catch {
+            // Keep following the last good route during temporary network failures.
+          }
+        }
+        // Trim completed segments in geographic space, independent of camera pitch and bearing.
+        function remaining() {
+          if (!coords?.length) return []
+          const cos = Math.cos((S.lat * Math.PI) / 180)
+          let nearest = Infinity,
+            join = coords[segment]
+          for (let i = segment; i < coords.length - 1; i++) {
+            const [x, y] = coords[i],
+              [u, v] = coords[i + 1]
+            const dx = (u - x) * cos,
+              dy = v - y
+            const t = Math.max(
+              0,
+              Math.min(1, ((S.lng - x) * cos * dx + (S.lat - y) * dy) / (dx * dx + dy * dy || 1)),
+            )
+            const a = x + (u - x) * t,
+              b = y + dy * t
+            const distance = Math.hypot((S.lng - a) * cos, S.lat - b)
+            if (distance < nearest) {
+              nearest = distance
+              segment = i
+              join = [a, b]
+            }
+          }
+          return [join, ...coords.slice(segment + 1)]
+        }
+        function projectPoint(point) {
+          let { x, y } = map.project(point)
+          const angle = (S.heading * Math.PI) / 180
+          const east = (point[0] - S.lng) * Math.cos((S.lat * Math.PI) / 180)
+          const north = point[1] - S.lat
+          const forward = east * Math.sin(angle) + north * Math.cos(angle)
+          // Points behind the tilted camera can project onto the opposite side.
+          if (forward < 0 && y < 225) {
+            x = 180 + (east * Math.cos(angle) - north * Math.sin(angle)) * 1e7
+            y = 225 - forward * Math.cos((S.pitch * Math.PI) / 180) * 1e7
+          }
+          return [x, y]
+        }
+        function updateWaypoint() {
+          const waypoint = []
+          for (const point of remaining()) {
+            const [x, y] = projectPoint(point)
+            waypoint.push([x, y])
+            if (x < 0 || x > 360 || y < 0 || y > 278) break
+          }
+          waypoint.push(projectPoint(goal))
+          parent.postMessage({ waypoint, pitch: S.pitch }, '*')
+        }
+        function refresh() {
+          applyPalette(S.palette)
+          updateWaypoint()
+          const op = Math.max(0, Math.min(1, (S.pitch - 30) / 32)) * 0.96
+          if (Math.abs(op - extOpacity) > 0.01) {
+            extOpacity = op
+            map.setPaintProperty('bld3d', 'fill-extrusion-opacity', op)
+            map.setLayoutProperty('bld3d', 'visibility', op < 0.02 ? 'none' : 'visible')
+          }
+        }
+        return (next) => {
+          const changed = String(next.destination) !== String(S.destination)
+          S = next
+          if (changed) {
+            goal = S.destination
+            coords = null
+          }
+          if (
+            !lastPosition ||
+            changed ||
+            (performance.now() - lastFetch > 4000 &&
+              Math.hypot(
+                (lastPosition[0] - S.lng) * Math.cos((S.lat * Math.PI) / 180),
+                lastPosition[1] - S.lat,
+              ) *
+                111320 >
+                25)
+          )
+            route()
+          map.jumpTo({
+            center: [S.lng, S.lat],
+            zoom: S.zoom,
+            bearing: S.heading,
+            pitch: S.pitch,
+            padding: { top: 172, bottom: 0, left: 0, right: 0 },
+          })
+          if (ready) refresh()
+        }
+      }
+    </script>
+  </body>
+</html>

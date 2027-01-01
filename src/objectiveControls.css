@@ -1,0 +1,87 @@
+﻿.objective-controls {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.objective-controls .objective-styles {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+}
+.objective-controls .objective-styles button {
+  padding: 5px;
+  flex-direction: column;
+  height: 48px;
+  gap: 5px;
+  border: 1px solid var(--border);
+  font-size: 12px;
+}
+.objective-controls .objective-styles button[aria-pressed='true'] {
+  border-color: var(--accent);
+}
+.objective-styles i {
+  display: block;
+  width: 44px;
+  height: 10px;
+  border-radius: 2px;
+}
+.objective-styles [data-style='Pasar'] i {
+  background: linear-gradient(90deg, #ffdf56 27%, #1846aa 27% 73%, #ff622a 73%);
+}
+.objective-styles [data-style='Pita'] i {
+  background: linear-gradient(90deg, #6d1534 27%, #fc578d 27% 73%, #ffd751 73%);
+}
+.objective-styles [data-style='Tenun'] i {
+  background: linear-gradient(90deg, #09765c 27%, #dafe68 27% 73%, #264bad 73%);
+}
+.objective-controls .objective-summary,
+.objective-controls form,
+.objective-controls .objective-input {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  min-width: 0;
+}
+.objective-controls .objective-summary {
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--muted);
+}
+.objective-controls .objective-summary button {
+  padding: 0 3px;
+  color: var(--accent);
+}
+.objective-controls .objective-input button {
+  width: 24px;
+  height: 30px;
+  padding: 0;
+  flex: none;
+}
+.objective-controls .objective-input button svg {
+  width: 15px;
+  height: 15px;
+}
+.objective-controls .objective-input button[data-done='true'] {
+  color: #a9dc8e;
+}
+.objective-controls .objective-input input {
+  padding: 0 6px;
+}
+.objective-controls small {
+  color: var(--muted);
+  line-height: 1.5;
+}
+.objective-controls .field span {
+  white-space: nowrap;
+}
+.mobile-layer details {
+  margin-top: 7px;
+}
+.mobile-layer .objective-controls {
+  margin-top: 10px;
+}
+.mobile-layer .objective-controls .objective-input button {
+  width: 32px;
+  height: 36px;
+}

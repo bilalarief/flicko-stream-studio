@@ -1,0 +1,210 @@
+import { drive, stopDriving } from './minimapMotion'
+import { useEffect, useState } from 'react'
+import { Copy, Eye, EyeOff, Gamepad2, Smartphone } from 'lucide-react'
+import { QRCodeSVG } from 'qrcode.react'
+import { Section } from './fields'
+import { clamp, makeMinimap, type MinimapLayer } from './model'
+import { get, notify, patch, scene } from './store'
+import { useRoom } from './remote'
+
+function zoom(l: MinimapLayer, d: number) {
+  patch(l.id, { zoom: clamp(l.zoom + d, 15.5, 19) }, 'zoom')
+}
+
+export function MinimapControls({ l }: { l: MinimapLayer }) {
+  const token = useRoom((s) => s.state?.token)
+  const [source, setSource] = useState<'dummy' | 'live'>('dummy')
+  const trackerUrl = token ? location.origin + '/tracker/' + token + '/' + l.id : ''
+  async function copyTracker() {
+    if (!trackerUrl) return
+    try {
+      await navigator.clipboard.writeText(trackerUrl)
+      notify('Target phone GPS link copied')
+    } catch {
+      window.prompt('Copy target phone GPS link', trackerUrl)
+    }
+  }
+  useEffect(
+    () =>
+      l.visible
+        ? drive(
+            l.id,
+            () => {
+              const item = scene().layers.find((item) => item.id === l.id)
+              return !get().gesture &&
+                get().selection.includes(l.id) &&
+                item?.type === 'minimapHud' &&
+                !item.locked
+                ? item
+                : undefined
+            },
+            (values, key) => patch(l.id, values, key),
+          )
+        : undefined,
+    [l.id, l.visible],
+  )
+  function reset() {
+    stopDriving(l.id)
+    const { lat, lng, heading, speed, destination } = makeMinimap()
+    patch(l.id, { lat, lng, heading, speed, destination })
+  }
+  const help = (
+    <>
+      <p>
+        <strong>Dummy data (WASD):</strong> Select the minimap and press <strong>W / A / S / D</strong> (or
+        arrow keys) to drive and steer the demo car. Shortcuts: <strong>V</strong> toggles 2D/3D,{' '}
+        <strong>Q / E</strong> zooms, and <strong>B</strong> blurs location.
+      </p>
+      <p>
+        <strong>Real-time GPS:</strong> Scan the QR code or open the target phone link to stream live GPS
+        coordinates straight to this minimap.
+      </p>
+      <p>
+        <strong>Blur location:</strong> Blurs the map and hides the route &amp; destination while keeping
+        speed visible.
+      </p>
+      <p>
+        <strong>Auto 2D/3D:</strong> Uses 3D inside buildings or from 18 km/h. Outdoors, it returns to 2D
+        after 1.5 seconds below 10 km/h.
+      </p>
+      <p>
+        <strong>Lighting &amp; map:</strong> Clock uses daylight from 06:00 to 18:00 local time. Online map
+        uses OpenFreeMap and OSRM with an offline fallback.
+      </p>
+    </>
+  )
+  return (
+    <Section title="Minimap" info={help}>
+      <button
+        className="outline"
+        aria-pressed={!!l.censored}
+        style={l.censored ? { background: '#cc2020', color: '#fff' } : undefined}
+        onClick={() => patch(l.id, { censored: !l.censored })}
+      >
+        {l.censored ? <EyeOff size={14} /> : <Eye size={14} />}
+        {l.censored ? 'Location blurred' : 'Blur location'}
+      </button>
+      <div role="tablist" aria-label="Location source" className="segments">
+        <button
+          role="tab"
+          aria-selected={source === 'dummy'}
+          aria-pressed={source === 'dummy'}
+          onClick={() => setSource('dummy')}
+        >
+          <Gamepad2 size={14} />
+          Dummy data
+        </button>
+        <button
+          role="tab"
+          aria-selected={source === 'live'}
+          aria-pressed={source === 'live'}
+          onClick={() => setSource('live')}
+        >
+          <Smartphone size={14} />
+          Real-time GPS
+        </button>
+      </div>
+      {source === 'dummy' ? (
+        <div className="demo-limit" style={{ margin: 0, padding: 10, gap: 8 }}>
+          <small style={{ color: 'var(--muted)' }}>
+            Drive with <strong>W A S D</strong> · {l.lat.toFixed(4)}, {l.lng.toFixed(4)}
+          </small>
+          <button className="outline" onClick={reset}>
+            Reset demo route
+          </button>
+        </div>
+      ) : (
+        <div className="demo-limit" style={{ margin: 0, padding: 10, gap: 8 }}>
+          {trackerUrl ? (
+            <>
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'center',
+                  padding: 8,
+                  background: '#fff',
+                  borderRadius: 10,
+                }}
+              >
+                <QRCodeSVG value={trackerUrl} size={144} marginSize={2} />
+              </div>
+              <input
+                readOnly
+                aria-label="Target phone link"
+                value={trackerUrl}
+                onClick={(e) => e.currentTarget.select()}
+              />
+              <button
+                className="primary"
+                style={{ marginLeft: 0 }}
+                type="button"
+                onClick={() => void copyTracker()}
+              >
+                <Copy size={14} />
+                Copy link
+              </button>
+            </>
+          ) : (
+            <small style={{ color: 'var(--muted)' }}>Open in Broadcast studio for live GPS link.</small>
+          )}
+        </div>
+      )}
+      <button
+        className="outline"
+        aria-pressed={l.mode === 'auto'}
+        style={l.mode === 'auto' ? { background: '#cc2020', color: '#fff' } : undefined}
+        onClick={() => patch(l.id, { mode: 'auto' })}
+      >
+        Auto
+      </button>
+      <div className="pair">
+        {(['2d', '3d'] as const).map((mode) => (
+          <button
+            key={mode}
+            className="outline"
+            aria-pressed={l.mode === mode}
+            style={l.mode === mode ? { background: '#cc2020', color: '#fff' } : undefined}
+            onClick={() => patch(l.id, { mode })}
+          >
+            {mode.toUpperCase()}
+          </button>
+        ))}
+      </div>
+      <div className="pair">
+        <button className="outline" aria-label="Minimap zoom out" onClick={() => zoom(l, -0.5)}>
+          −
+        </button>
+        <button className="outline" aria-label="Minimap zoom in" onClick={() => zoom(l, 0.5)}>
+          +
+        </button>
+      </div>
+      <div role="group" aria-label="Minimap lighting">
+        <small>Lighting</small>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 4 }}>
+          {(['auto', 'day', 'night'] as const).map((lighting) => {
+            const selected = (l.lighting ?? 'auto') === lighting
+            return (
+              <button
+                key={lighting}
+                className="outline"
+                aria-pressed={selected}
+                style={selected ? { background: '#cc2020', color: '#fff' } : undefined}
+                onClick={() => patch(l.id, { lighting })}
+              >
+                {{ auto: 'Clock', day: 'Day', night: 'Night' }[lighting]}
+              </button>
+            )
+          })}
+        </div>
+      </div>
+      <label>
+        <input
+          type="checkbox"
+          checked={!!l.online}
+          onChange={(e) => patch(l.id, { online: e.target.checked })}
+        />{' '}
+        Original online map
+      </label>
+    </Section>
+  )
+}

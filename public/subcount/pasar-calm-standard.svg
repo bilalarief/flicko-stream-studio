@@ -1,0 +1,45 @@
+<svg width="344" height="94" viewBox="0 0 344 94" fill="none" xmlns="http://www.w3.org/2000/svg">
+<rect width="344" height="94" fill="#17223B" fill-opacity="0.92"/>
+<rect x="0.75" y="0.75" width="342.5" height="92.5" stroke="#B8A36A" stroke-opacity="0.55" stroke-width="1.5"/>
+<rect x="7.5" y="7.5" width="329" height="79" stroke="#A85B42" stroke-opacity="0.55"/>
+<g opacity="0.24"><rect width="328" height="78" transform="translate(8 8)" fill="#103F98"/></g>
+<path d="M7 3.8L10.2 7L7 10.2L3.8 7L7 3.8Z" fill="#C8B57C" fill-opacity="0.75" stroke="black"/>
+<path d="M337 3.8L340.2 7L337 10.2L333.8 7L337 3.8Z" fill="#C8B57C" fill-opacity="0.75" stroke="black"/>
+<path d="M7 83.8L10.2 87L7 90.2L3.8 87L7 83.8Z" fill="#C8B57C" fill-opacity="0.75" stroke="black"/>
+<path d="M337 83.8L340.2 87L337 90.2L333.8 87L337 83.8Z" fill="#C8B57C" fill-opacity="0.75" stroke="black"/>
+<defs>
+<clipPath id="clip0_26_3192">
+<rect width="328" height="78" fill="white" transform="translate(8 8)"/>
+</clipPath>
+<clipPath id="clip1_26_3192">
+<rect width="83" height="47.3707" fill="white" transform="translate(-19.0652 -13)"/>
+</clipPath>
+<clipPath id="clip2_26_3192">
+<rect width="83" height="47.3707" fill="white" transform="translate(156.065 -13)"/>
+</clipPath>
+<clipPath id="clip3_26_3192">
+<rect width="83" height="47.3707" fill="white" transform="translate(243.63 -6)"/>
+</clipPath>
+<clipPath id="clip4_26_3192">
+<rect width="83" height="47.3707" fill="white" transform="translate(-66.3331 37.575)"/>
+</clipPath>
+<clipPath id="clip5_26_3192">
+<rect width="83" height="47.3707" fill="white" transform="translate(21.2319 30.575)"/>
+</clipPath>
+<clipPath id="clip6_26_3192">
+<rect width="83" height="47.3707" fill="white" transform="translate(108.797 37.575)"/>
+</clipPath>
+<clipPath id="clip7_26_3192">
+<rect width="83" height="47.3707" fill="white" transform="translate(196.362 30.575)"/>
+</clipPath>
+<clipPath id="clip8_26_3192">
+<rect width="83" height="47.3707" fill="white" transform="translate(283.927 37.575)"/>
+</clipPath>
+<clipPath id="clip9_26_3192">
+<rect width="83" height="47.3707" fill="white" transform="translate(-19.0652 74.15)"/>
+</clipPath>
+<clipPath id="clip10_26_3192">
+<rect width="83" height="47.3707" fill="white" transform="translate(156.065 74.15)"/>
+</clipPath>
+</defs>
+</svg>
