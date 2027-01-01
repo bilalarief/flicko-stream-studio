@@ -80,6 +80,13 @@ const text = base.extend({
   padding: z.number().min(0).max(500),
 })
 const media = base.extend(mediaFields)
+const pinpoint = z.object({
+  id,
+  name: z.string().min(1).max(80),
+  lat: z.number().min(-90).max(90),
+  lng: z.number().min(-180).max(180),
+})
+export type MinimapPinpoint = z.infer<typeof pinpoint>
 const minimapHud = base.extend({
   type: z.literal('minimapHud'),
   lighting: z.enum(['auto', 'day', 'night']).optional(),
@@ -87,7 +94,9 @@ const minimapHud = base.extend({
   censored: z.boolean().optional(),
   lat: z.number().min(-90).max(90),
   lng: z.number().min(-180).max(180),
-  destination: z.tuple([z.number().min(-180).max(180), z.number().min(-90).max(90)]),
+  destination: z.tuple([z.number().min(-180).max(180), z.number().min(-90).max(90)]).nullable().optional(),
+  pinpoints: z.array(pinpoint).max(30).optional(),
+  activePinpoint: id.optional(),
   heading: z.number().min(0).max(360),
   speed: z.number().min(-10).max(32),
   zoom: z.number().min(15.5).max(19),
@@ -112,7 +121,8 @@ export function makeMinimap(): MinimapLayer {
     zoom: 18.4,
     mode: 'auto',
     online: true,
-    destination: [lng + 300 / (111320 * Math.cos((lat * Math.PI) / 180)), lat + 400 / 111320],
+    destination: null,
+    pinpoints: [],
   }
 }
 export const objectivePresets = ['Pasar', 'Pita', 'Tenun'] as const

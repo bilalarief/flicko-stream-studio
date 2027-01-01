@@ -113,15 +113,24 @@
             'source-layer': 'building',
             paint: { 'fill-opacity': 0 },
           })
-          let lastInside,
-            lastCheck = 0
+          let lastInside = false,
+            lastCheck = 0,
+            lastPosKey = ''
           function checkBuilding() {
             const now = performance.now()
-            if (now - lastCheck < 600) return
+            const posKey = S.lng.toFixed(5) + ',' + S.lat.toFixed(5)
+            // Only re-check if position actually moved or first check, and throttle to avoid 2D/3D pitch jitter
+            if (posKey === lastPosKey && now - lastCheck < 2500) return
+            if (now - lastCheck < 700) return
             lastCheck = now
+            lastPosKey = posKey
             if (!S.auto || !map.isSourceLoaded(vec)) return
             const point = map.project([S.lng, S.lat])
-            const inside = map.queryRenderedFeatures(point, { layers: ['footprints'] }).length > 0
+            const box = [
+              [point.x - 6, point.y - 6],
+              [point.x + 6, point.y + 6],
+            ]
+            const inside = map.queryRenderedFeatures(box, { layers: ['footprints'] }).length > 0
             if (inside !== lastInside) {
               lastInside = inside
               parent.postMessage({ minimapInside: inside }, '*')
@@ -156,6 +165,11 @@
           controller
         async function route() {
           controller?.abort()
+          if (!goal) {
+            coords = null
+            if (ready) updateWaypoint()
+            return
+          }
           const request = (controller = new AbortController())
           lastPosition = [S.lng, S.lat]
           lastFetch = performance.now()
@@ -219,6 +233,10 @@
           return [x, y]
         }
         function updateWaypoint() {
+          if (!goal) {
+            parent.postMessage({ waypoint: null, pitch: S.pitch }, '*')
+            return
+          }
           const waypoint = []
           for (const point of remaining()) {
             const [x, y] = projectPoint(point)

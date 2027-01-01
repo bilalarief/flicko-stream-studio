@@ -103,9 +103,13 @@ export function drive(
     livePositions.set(id, { lat, lng, speed, heading })
     if (t - sent >= 100) {
       sent = t
-      const [x, y] = l.destination
-      const arrived = Math.hypot((x - lng) * Math.cos(lat * rad), y - lat) * 111320 < 30
-      change({ lat, lng, speed, heading, destination: arrived ? waypoint(lat, lng) : l.destination }, 'drive')
+      let destination = l.destination
+      if (destination) {
+        const [x, y] = destination
+        const arrived = Math.hypot((x - lng) * Math.cos(lat * rad), y - lat) * 111320 < 30
+        if (arrived) destination = waypoint(lat, lng)
+      }
+      change({ lat, lng, speed, heading, ...(destination !== l.destination ? { destination } : {}) }, 'drive')
     }
     frame = requestAnimationFrame(tick)
   }

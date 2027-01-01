@@ -35,9 +35,19 @@ function mapPalette(lighting: MinimapLayer['lighting']) {
 
 const rad = Math.PI / 180
 const east = 111320 * Math.cos(-6.9025 * rad)
-function paintRoute(marker: HTMLDivElement, line: SVGPolygonElement, route: Point[], pitch: number) {
+function paintRoute(marker: HTMLDivElement, line: SVGPolygonElement, route: Point[] | null, pitch: number) {
+  if (!route || !route.length) {
+    marker.style.display = 'none'
+    line.setAttribute('points', '')
+    return
+  }
   const clipped = visibleRoute(route)
-  if (!clipped) return
+  if (!clipped) {
+    marker.style.display = 'none'
+    line.setAttribute('points', '')
+    return
+  }
+  marker.style.display = ''
   const [x, y] = clipped.marker
   marker.style.transform = 'translate(' + x + 'px,' + y + 'px)'
   line.setAttribute('points', routeRibbon(clipped.points, pitch))
@@ -139,9 +149,15 @@ function draw(
     polygon(palette.roof, ...roof)
     ctx.globalAlpha = 1
   }
-  const gx = (l.destination[0] - 107.6186) * east,
-    gy = (l.destination[1] + 6.9025) * 111320
-  const route = roads(x, y, gx, gy).map(([a, b]) => project(a, b))
+  const dest = l.destination
+  const route = dest
+    ? roads(
+        x,
+        y,
+        (dest[0] - 107.6186) * east,
+        (dest[1] + 6.9025) * 111320,
+      ).map(([a, b]) => project(a, b))
+    : null
   return { route, hit: blocks.some(({ a, b, w, h }) => x >= a && x <= a + w && y >= b && y <= b + h) }
 }
 
@@ -168,8 +184,13 @@ export function Minimap({ l }: { l: MinimapLayer }) {
         setReady(true)
         needsFrame.current = true
       }
-      if (Array.isArray(e.data?.waypoint) && marker.current)
-        paintRoute(marker.current, line.current!, e.data.waypoint, e.data.pitch)
+      if (e.data && 'waypoint' in e.data && marker.current && line.current)
+        paintRoute(
+          marker.current,
+          line.current,
+          Array.isArray(e.data.waypoint) ? e.data.waypoint : null,
+          e.data.pitch,
+        )
       if (typeof e.data?.minimapInside === 'boolean') {
         inside.current = e.data.minimapInside
         needsFrame.current = true
@@ -197,6 +218,8 @@ export function Minimap({ l }: { l: MinimapLayer }) {
     let checkTime = 0
     const detectDriving = drivingDetector()
     let driving = false
+    let indoorHeld = false
+    let indoorLeftAt = -1
     let previous = latest.current
     const camera = cameraTarget(previous)
     let last = performance.now(),
@@ -227,7 +250,18 @@ export function Minimap({ l }: { l: MinimapLayer }) {
       if (!needsFrame.current && !moving && !live && previous === layer && t !== 0) return
       needsFrame.current = false
       const online = streets.current?.classList.contains('loaded')
-      const target = cameraTarget(layer, online ? inside.current : offlineInside.current, driving)
+      const rawInside = online ? inside.current : offlineInside.current
+      if (rawInside) {
+        indoorHeld = true
+        indoorLeftAt = -1
+      } else if (indoorHeld) {
+        if (indoorLeftAt < 0) indoorLeftAt = t
+        if (t - indoorLeftAt >= 3000) {
+          indoorHeld = false
+          indoorLeftAt = -1
+        }
+      }
+      const target = cameraTarget(layer, indoorHeld, driving)
       hud.current!.dataset.mode = target.pitch === 62 ? '3d' : '2d'
       moving = advanceCamera(camera, target, dt)
       // Remote scenes receive fewer samples. Interpolate across the shortest bearing arc.
@@ -266,6 +300,9 @@ export function Minimap({ l }: { l: MinimapLayer }) {
           },
           '*',
         )
+      if (!layer.destination && marker.current && line.current) {
+        paintRoute(marker.current, line.current, null, camera.pitch)
+      }
       if (!online) {
         const { hit, route } = draw(ctx!, { ...layer, ...position }, camera, roads, palette)
         paintRoute(marker.current!, line.current!, route, camera.pitch)
@@ -345,9 +382,6 @@ export function Minimap({ l }: { l: MinimapLayer }) {
           </div>
         )}
       </div>
-      {onlineEnabled && ready && (
-        <div className="credits">&copy; OpenStreetMap contributors &middot; OpenFreeMap</div>
-      )}
     </div>
   )
 }
