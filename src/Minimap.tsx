@@ -1,8 +1,9 @@
 import { northPoint, routeRibbon, visibleRoute, demoRoute, type Point } from './minimapRoute'
-import { useId, useLayoutEffect, useRef, useState, useEffect } from 'react'
+import { useContext, useId, useLayoutEffect, useRef, useState, useEffect } from 'react'
 import { EyeOff } from 'lucide-react'
 import { drivingDetector, advanceCamera, cameraTarget, livePositions, drive } from './minimapMotion'
 import { makeMinimap, type MinimapLayer } from './model'
+import { Playback } from './MediaView'
 import './minimap.css'
 
 const night = {
@@ -145,6 +146,9 @@ function draw(
 }
 
 export function Minimap({ l }: { l: MinimapLayer }) {
+  const playback = useContext(Playback)
+  const thumbnail = !!playback?.thumbnail
+  const onlineEnabled = !!l.online && !thumbnail
   const gradientId = useId()
   const line = useRef<SVGPolygonElement>(null)
   const marker = useRef<HTMLDivElement>(null)
@@ -157,7 +161,7 @@ export function Minimap({ l }: { l: MinimapLayer }) {
     setReady(false)
     inside.current = false
     needsFrame.current = true
-    if (!l.online) return
+    if (!onlineEnabled) return
     function onReady(e: MessageEvent) {
       if (e.source !== streets.current?.contentWindow) return
       if (e.data === 'minimap-ready') {
@@ -173,7 +177,7 @@ export function Minimap({ l }: { l: MinimapLayer }) {
     }
     window.addEventListener('message', onReady)
     return () => window.removeEventListener('message', onReady)
-  }, [l.online])
+  }, [onlineEnabled])
   useLayoutEffect(() => {
     needsFrame.current = true
   }, [ready])
@@ -209,7 +213,7 @@ export function Minimap({ l }: { l: MinimapLayer }) {
       const live = livePositions.get(layer.id)
       const dt = Math.max(0, (t - last) / 1000)
       last = t
-      frame = requestAnimationFrame(render)
+      if (!thumbnail) frame = requestAnimationFrame(render)
       if (t >= checkTime || layer.lighting !== previous.lighting) {
         checkTime = t + 1000
         const current = mapPalette(layer.lighting)
@@ -274,7 +278,7 @@ export function Minimap({ l }: { l: MinimapLayer }) {
     render(0)
     last = performance.now()
     return () => cancelAnimationFrame(frame)
-  }, [l.id])
+  }, [l.id, thumbnail])
   return (
     <div
       className="minimap-hud"
@@ -285,8 +289,14 @@ export function Minimap({ l }: { l: MinimapLayer }) {
     >
       <div className="mini">
         <div className="view">
-          <canvas ref={canvas} aria-label="Minimap HUD" width={720} height={556} />
-          {l.online && (
+          <canvas
+            ref={canvas}
+            aria-label="Minimap HUD"
+            width={720}
+            height={556}
+            style={ready ? { display: 'none' } : undefined}
+          />
+          {onlineEnabled && (
             <iframe
               title="Original minimap"
               sandbox="allow-scripts allow-same-origin"
@@ -335,7 +345,7 @@ export function Minimap({ l }: { l: MinimapLayer }) {
           </div>
         )}
       </div>
-      {l.online && ready && (
+      {onlineEnabled && ready && (
         <div className="credits">&copy; OpenStreetMap contributors &middot; OpenFreeMap</div>
       )}
     </div>

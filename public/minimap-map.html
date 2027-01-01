@@ -39,6 +39,11 @@
           interactive: false,
           attributionControl: false,
           fadeDuration: 0,
+          antialias: false,
+          pixelRatio: Math.min(window.devicePixelRatio || 1, 1.25),
+          maxTileCacheSize: 12,
+          refreshExpiredTiles: false,
+          collectResourceTiming: false,
         })
 
         var ready = false,
@@ -86,7 +91,19 @@
             return st.sources[k].type === 'vector'
           })[0]
 
-          baseLayers = st.layers
+          // Strip heavy unused layers (labels, raster hillshade, borders, rail) to keep GPU/CPU light.
+          baseLayers = []
+          for (const layer of st.layers) {
+            if (
+              layer.type === 'symbol' ||
+              layer.type === 'raster' ||
+              /boundary|aeroway|rail|ferry|waterway_label|poi|place/.test(layer.id)
+            ) {
+              if (map.getLayer(layer.id)) map.removeLayer(layer.id)
+            } else {
+              baseLayers.push(layer)
+            }
+          }
 
           // Test the ground polygon even when the extrusions are hidden or obscure the marker.
           map.addLayer({
@@ -96,8 +113,12 @@
             'source-layer': 'building',
             paint: { 'fill-opacity': 0 },
           })
-          let lastInside
+          let lastInside,
+            lastCheck = 0
           function checkBuilding() {
+            const now = performance.now()
+            if (now - lastCheck < 600) return
+            lastCheck = now
             if (!S.auto || !map.isSourceLoaded(vec)) return
             const point = map.project([S.lng, S.lat])
             const inside = map.queryRenderedFeatures(point, { layers: ['footprints'] }).length > 0
@@ -106,7 +127,7 @@
               parent.postMessage({ minimapInside: inside }, '*')
             }
           }
-          map.on('render', checkBuilding)
+          map.on('moveend', checkBuilding)
           checkBuilding()
 
           // 3D buildings
@@ -217,6 +238,7 @@
             map.setLayoutProperty('bld3d', 'visibility', op < 0.02 ? 'none' : 'visible')
           }
         }
+        let lastCam = ''
         return (next) => {
           const changed = String(next.destination) !== String(S.destination)
           S = next
@@ -236,13 +258,23 @@
                 25)
           )
             route()
-          map.jumpTo({
-            center: [S.lng, S.lat],
-            zoom: S.zoom,
-            bearing: S.heading,
-            pitch: S.pitch,
-            padding: { top: 172, bottom: 0, left: 0, right: 0 },
-          })
+          const camKey = [
+            S.lng.toFixed(6),
+            S.lat.toFixed(6),
+            S.zoom.toFixed(3),
+            S.heading.toFixed(2),
+            S.pitch.toFixed(2),
+          ].join(',')
+          if (camKey !== lastCam) {
+            lastCam = camKey
+            map.jumpTo({
+              center: [S.lng, S.lat],
+              zoom: S.zoom,
+              bearing: S.heading,
+              pitch: S.pitch,
+              padding: { top: 172, bottom: 0, left: 0, right: 0 },
+            })
+          }
           if (ready) refresh()
         }
       }
