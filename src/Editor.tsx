@@ -360,10 +360,10 @@ export function Editor() {
         onSelectOverlay={() => {
           if (window.innerWidth < 960) setPanel('Properties')
         }}
+        onTapEmpty={() => {
+          if (window.innerWidth < 960 && panel !== 'Canvas') setPanel('Canvas')
+        }}
       />
-      {panel !== 'Canvas' && (
-        <div className="drawer-backdrop" aria-hidden="true" onClick={() => setPanel('Canvas')} />
-      )}
       <Sidebar header={<ProjectHeader />} />
       <Inspector />
       <StreamDock />

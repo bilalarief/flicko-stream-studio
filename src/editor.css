@@ -1287,9 +1287,6 @@ dialog p {
 .controller-toggle {
   display: none;
 }
-.drawer-backdrop {
-  display: none;
-}
 @media (width < 960px) {
   .app {
     display: grid;
@@ -1305,14 +1302,6 @@ dialog p {
   .app .stage {
     touch-action: none;
   }
-  .drawer-backdrop {
-    display: block;
-    position: fixed;
-    inset: 0;
-    background: rgba(0, 0, 0, 0.45);
-    backdrop-filter: blur(2px);
-    z-index: 44;
-  }
   .app > aside {
     position: fixed;
     left: 8px;
@@ -1320,10 +1309,12 @@ dialog p {
     bottom: calc(64px + env(safe-area-inset-bottom));
     top: auto;
     width: auto;
-    max-height: min(64dvh, 520px);
-    border-radius: 22px;
+    max-height: min(40dvh, 330px);
+    border-radius: 20px;
     border: 1px solid var(--border);
-    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65);
+    background: rgba(24, 24, 28, 0.94);
+    backdrop-filter: blur(14px);
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5);
     z-index: 50;
     display: none;
     overflow: hidden;

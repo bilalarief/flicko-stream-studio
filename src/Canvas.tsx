@@ -148,7 +148,10 @@ function Frame({ layer, scale, single }: { layer: Layer; scale: number; single: 
     </div>
   )
 }
-export function Canvas({ onSelectOverlay }: { onSelectOverlay?: () => void } = {}) {
+export function Canvas({
+  onSelectOverlay,
+  onTapEmpty,
+}: { onSelectOverlay?: () => void; onTapEmpty?: () => void } = {}) {
   const { project, selection, tool, safe, grid, magnet, past, future } = useEditor()
   const roomState = useRoom((s) => s.state)
   const owner = !roomState || roomState.user.role === 'owner'
@@ -505,12 +508,14 @@ export function Canvas({ onSelectOverlay }: { onSelectOverlay?: () => void } = {
       setFocusedScene((prev) => (prev === d.sceneDrag!.id ? null : d.sceneDrag!.id))
     }
     const tappedLayer = !cancel && d.layerTap && !d.moved
+    const tappedEmpty = !cancel && !d.layerTap && !d.handle && !d.sceneDrag && !d.moved
     if (cancel && d.marquee) select(d.marquee.original)
     setMarquee(null)
     drag.current = null
     finish(cancel)
     mark({})
     if (tappedLayer) onSelectOverlay?.()
+    else if (tappedEmpty) onTapEmpty?.()
   }
   const selected = scene.layers.filter((l) => l.visible && selection.includes(l.id))
   const scalable = selected.filter((l) => !l.locked)
