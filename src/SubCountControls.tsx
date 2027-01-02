@@ -101,19 +101,22 @@ export function SubCountControls({ l }: { l: SubCountLayer }) {
         </div>
       </div>
 
-      <div className="objective-styles" role="group" aria-label="Sub count preset">
-        {objectivePresets.map((preset) => (
-          <button
-            key={preset}
-            type="button"
-            data-style={preset}
-            aria-pressed={l.preset === preset}
-            onClick={() => applyStyle({ preset })}
-          >
-            <i />
-            {preset}
-          </button>
-        ))}
+      <div className="field-group">
+        <span className="field-label">Preset</span>
+        <div className="objective-styles" role="group" aria-label="Sub count preset">
+          {objectivePresets.map((preset) => (
+            <button
+              key={preset}
+              type="button"
+              data-style={preset}
+              aria-pressed={l.preset === preset}
+              onClick={() => applyStyle({ preset })}
+            >
+              <i />
+              {preset}
+            </button>
+          ))}
+        </div>
       </div>
 
       <div className="field-group">
@@ -132,27 +135,30 @@ export function SubCountControls({ l }: { l: SubCountLayer }) {
         </div>
       </div>
 
-      <div role="tablist" aria-label="Subscriber data source" className="segments">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={l.mode === 'dummy'}
-          aria-pressed={l.mode === 'dummy'}
-          onClick={() => patch(l.id, { mode: 'dummy' })}
-        >
-          <Gamepad2 size={14} />
-          Dummy data
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={l.mode === 'live'}
-          aria-pressed={l.mode === 'live'}
-          onClick={() => patch(l.id, { mode: 'live' })}
-        >
-          <Radio size={14} />
-          Live YouTube
-        </button>
+      <div className="field-group">
+        <span className="field-label">Data source</span>
+        <div role="tablist" aria-label="Subscriber data source" className="segments">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={l.mode === 'dummy'}
+            aria-pressed={l.mode === 'dummy'}
+            onClick={() => patch(l.id, { mode: 'dummy' })}
+          >
+            <Gamepad2 size={14} />
+            Dummy data
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={l.mode === 'live'}
+            aria-pressed={l.mode === 'live'}
+            onClick={() => patch(l.id, { mode: 'live' })}
+          >
+            <Radio size={14} />
+            Live YouTube
+          </button>
+        </div>
       </div>
 
       {l.mode === 'dummy' ? (

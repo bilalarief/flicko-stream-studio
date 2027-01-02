@@ -336,8 +336,8 @@ export function MinimapControls({ l }: { l: MinimapLayer }) {
           +
         </button>
       </div>
-      <div role="group" aria-label="Minimap lighting">
-        <small>Lighting</small>
+      <div className="field-group" role="group" aria-label="Minimap lighting">
+        <span className="field-label">Lighting</span>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 4 }}>
           {(['auto', 'day', 'night'] as const).map((lighting) => {
             const selected = (l.lighting ?? 'auto') === lighting
