@@ -74,6 +74,8 @@ type Drag = {
   items: Layer[]
   handle?: string
   cropping?: boolean
+  layerTap?: boolean
+  moved?: boolean
   angle: number
 }
 function Frame({ layer, scale, single }: { layer: Layer; scale: number; single: boolean }) {
@@ -146,7 +148,7 @@ function Frame({ layer, scale, single }: { layer: Layer; scale: number; single: 
     </div>
   )
 }
-export function Canvas() {
+export function Canvas({ onSelectOverlay }: { onSelectOverlay?: () => void } = {}) {
   const { project, selection, tool, safe, grid, magnet, past, future } = useEditor()
   const roomState = useRoom((s) => s.state)
   const owner = !roomState || roomState.user.role === 'owner'
@@ -161,6 +163,10 @@ export function Canvas() {
   const board = useRef<HTMLDivElement>(null)
   const backgroundInput = useRef<HTMLInputElement>(null)
   const drag = useRef<Drag | null>(null)
+  const touches = useRef<Map<number, Point>>(new Map())
+  const pinch = useRef<{ startMid: Point; startDist: number; startPan: Point; startScale: number } | null>(
+    null,
+  )
   const skipCenter = useRef(false)
   const [size, resize] = useState({ w: 1, h: 1 })
   const [zoom, setZoom] = useState<number | null>(null)
@@ -277,6 +283,22 @@ export function Canvas() {
     }
   }, [])
   function start(e: ReactPointer<HTMLDivElement>) {
+    if (e.pointerType === 'touch' && !fullscreen) {
+      touches.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
+      if (touches.current.size === 2) {
+        end(true)
+        const [a, b] = [...touches.current.values()]
+        const rect = stage.current!.getBoundingClientRect()
+        pinch.current = {
+          startMid: { x: (a.x + b.x) / 2 - rect.left, y: (a.y + b.y) / 2 - rect.top },
+          startDist: Math.max(10, Math.hypot(b.x - a.x, b.y - a.y)),
+          startPan: activePan,
+          startScale: scale,
+        }
+        return
+      }
+      if (touches.current.size > 2) return
+    }
     if (e.button > 1 || drag.current || fullscreen) return
     const target = e.target as HTMLElement
     if (target.closest('button,.zoom,.scene-actions,textarea')) return
@@ -310,6 +332,7 @@ export function Canvas() {
         switchScene(sceneId)
         select([layerId])
         setFocusedScene(null)
+        onSelectOverlay?.()
         return
       }
       setFocusedScene(sceneId)
@@ -340,23 +363,43 @@ export function Canvas() {
       if (!selection.includes(id)) select(e.shiftKey ? [...selection, id] : [id])
     }
     const items = editable().filter((l) => l.visible)
-    if (!items.length) return
+    if (!items.length) {
+      if (id) onSelectOverlay?.()
+      return
+    }
     const rect = board.current!.getBoundingClientRect(),
       l = visibleBox(items[0])
     const angle = Math.atan2(
       e.clientY - rect.y - (l.y + l.h / 2) * scale,
       e.clientX - rect.x - (l.x + l.w / 2) * scale,
     )
-    drag.current = { start, handle, items, angle, cropping: e.altKey }
+    drag.current = { start, handle, items, angle, cropping: e.altKey, layerTap: !!id && !handle }
     begin()
     const capture = target.dataset.handle ? e.currentTarget : target
     capture.setPointerCapture(e.pointerId)
   }
   function move(e: ReactPointer) {
+    if (e.pointerType === 'touch' && touches.current.has(e.pointerId)) {
+      touches.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
+      if (pinch.current && touches.current.size >= 2) {
+        const [a, b] = [...touches.current.values()]
+        const rect = stage.current!.getBoundingClientRect()
+        const mid = { x: (a.x + b.x) / 2 - rect.left, y: (a.y + b.y) / 2 - rect.top }
+        const dist = Math.max(10, Math.hypot(b.x - a.x, b.y - a.y))
+        const { startMid, startDist, startPan, startScale } = pinch.current
+        const nextScale = clamp(round(startScale * (dist / startDist)), 0.05, 3)
+        const wx = (startMid.x - startPan.x) / startScale
+        const wy = (startMid.y - startPan.y) / startScale
+        setZoom(nextScale)
+        setPan({ x: mid.x - wx * nextScale, y: mid.y - wy * nextScale })
+        return
+      }
+    }
     const d = drag.current
     if (!d) return
     const mx = e.clientX - d.start.x,
       my = e.clientY - d.start.y
+    if (Math.hypot(mx, my) > 5) d.moved = true
     if (d.sceneDrag) {
       if (!d.sceneDrag.moved && Math.hypot(mx, my) > 3) {
         d.sceneDrag.moved = true
@@ -451,17 +494,23 @@ export function Canvas() {
       )
     }
   }
-  function end(cancel = false) {
+  function end(cancel = false, pointerId?: number) {
+    if (pointerId !== undefined) {
+      touches.current.delete(pointerId)
+      if (touches.current.size < 2) pinch.current = null
+    }
     const d = drag.current
     if (!d) return
     if (d.sceneDrag && !d.sceneDrag.moved && !cancel) {
       setFocusedScene((prev) => (prev === d.sceneDrag!.id ? null : d.sceneDrag!.id))
     }
+    const tappedLayer = !cancel && d.layerTap && !d.moved
     if (cancel && d.marquee) select(d.marquee.original)
     setMarquee(null)
     drag.current = null
     finish(cancel)
     mark({})
+    if (tappedLayer) onSelectOverlay?.()
   }
   const selected = scene.layers.filter((l) => l.visible && selection.includes(l.id))
   const scalable = selected.filter((l) => !l.locked)
@@ -541,9 +590,9 @@ export function Canvas() {
         className={'stage' + (hand ? ' hand' : '')}
         onPointerDown={start}
         onPointerMove={move}
-        onPointerUp={() => end()}
-        onPointerCancel={() => end(true)}
-        onLostPointerCapture={() => end()}
+        onPointerUp={(e) => end(false, e.pointerId)}
+        onPointerCancel={(e) => end(true, e.pointerId)}
+        onLostPointerCapture={(e) => end(false, e.pointerId)}
       >
         {visibleScenes.map((s) => {
           const isActive = s.id === scene.id

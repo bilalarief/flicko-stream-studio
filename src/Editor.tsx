@@ -356,13 +356,24 @@ export function Editor() {
   }, [])
   return (
     <div className="app" data-panel={panel} onBlur={endEdit}>
-      <Canvas />
+      <Canvas
+        onSelectOverlay={() => {
+          if (window.innerWidth < 960) setPanel('Properties')
+        }}
+      />
+      {panel !== 'Canvas' && (
+        <div className="drawer-backdrop" aria-hidden="true" onClick={() => setPanel('Canvas')} />
+      )}
       <Sidebar header={<ProjectHeader />} />
       <Inspector />
       <StreamDock />
       <nav className="editor-tabs" aria-label="Editor panels">
         {panels.map(([name, Icon]) => (
-          <button key={name} aria-pressed={panel === name} onClick={() => setPanel(name)}>
+          <button
+            key={name}
+            aria-pressed={panel === name}
+            onClick={() => setPanel(panel === name && name !== 'Canvas' ? 'Canvas' : name)}
+          >
             <Icon />
             {name}
           </button>
