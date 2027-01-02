@@ -47,20 +47,25 @@ export function NumberBox({
     </label>
   )
 }
-export function Slider({ label, value, change }: NumberProps) {
+export function Slider({ label, value, change, min = 0, max = 100, step = 1 }: NumberProps) {
+  const pct = max > min ? clamp((value - min) / (max - min), 0, 1) : 0
   return (
     <div className="slider">
       <span>{label}</span>
-      <input
-        type="range"
-        aria-label={label + ' slider'}
-        value={value}
-        min={0}
-        max={100}
-        onChange={(e) => change(+e.target.value)}
-        style={{ '--fill': value + '%' } as CSSProperties}
-      />
-      <NumberBox label={label} value={value} min={0} max={100} change={change} suffix="%" />
+      <div className="slider-track" style={{ '--pct': pct } as CSSProperties}>
+        <div className="slider-fill" aria-hidden="true" />
+        <div className="slider-thumb" aria-hidden="true" />
+        <input
+          type="range"
+          aria-label={label + ' slider'}
+          value={value}
+          min={min}
+          max={max}
+          step={step}
+          onChange={(e) => change(+e.target.value)}
+        />
+      </div>
+      <NumberBox label={label} value={value} min={min} max={max} step={step} change={change} suffix="%" />
     </div>
   )
 }
