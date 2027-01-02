@@ -326,31 +326,46 @@ export function PhoneTracker({ token, layerId }: { token: string; layerId: strin
           </div>
           {pinError && <small style={{ color: '#ff8a8a' }}>{pinError}</small>}
           {pinpoints.length > 0 && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6, minWidth: 0, width: '100%' }}>
               {pinpoints.map((pin) => {
                 const active = activePinpoint === pin.id && hasDestination
                 return (
-                  <div key={pin.id} style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                  <div
+                    key={pin.id}
+                    style={{ display: 'flex', gap: 6, alignItems: 'center', minWidth: 0, width: '100%' }}
+                  >
                     <button
                       type="button"
                       className="outline"
+                      title={pin.name}
                       aria-pressed={active}
                       style={{
                         flex: 1,
+                        minWidth: 0,
                         justifyContent: 'flex-start',
                         overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                        whiteSpace: 'nowrap',
                         ...(active ? { background: '#cc2020', color: '#fff' } : {}),
                       }}
                       onClick={() => togglePinpoint(pin)}
                     >
-                      <MapPin size={13} />
-                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{pin.name}</span>
+                      <MapPin size={13} style={{ flex: 'none' }} />
+                      <span
+                        style={{
+                          flex: 1,
+                          minWidth: 0,
+                          textAlign: 'left',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        {pin.name}
+                      </span>
                     </button>
                     <button
                       type="button"
                       className="icon"
+                      style={{ flex: 'none' }}
                       aria-label={'Remove ' + pin.name}
                       onClick={() => removePinpoint(pin.id)}
                     >
